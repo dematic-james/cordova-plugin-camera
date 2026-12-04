@@ -146,6 +146,7 @@ cameraExport.getPicture = function (successCallback, errorCallback, options) {
     const customCaptureButton = getValue(options.customCaptureButton, null);
     const customCancelButton = getValue(options.customCancelButton, null);
     const customSourceInput = getValue(options.customSourceInput, null);
+    const customCameraSelect = getValue(options.customCameraSelect, null);
 
     if (allowEdit) {
         console.warn('allowEdit is deprecated. It does not work reliably on all platforms. Utilise a dedicated image editing library instead. allowEdit functionality is scheduled to be removed in a future release.');
@@ -153,7 +154,7 @@ cameraExport.getPicture = function (successCallback, errorCallback, options) {
     
     const args = [quality, destinationType, sourceType, targetWidth, targetHeight, encodingType,
         mediaType, allowEdit, correctOrientation, saveToPhotoAlbum, popoverOptions, cameraDirection,
-        customCameraContainer, customCaptureButton, customCancelButton, customSourceInput];
+        customCameraContainer, customCaptureButton, customCancelButton, customSourceInput, customCameraSelect];
 
     exec(successCallback, errorCallback, 'Camera', 'takePicture', args);
     // XXX: commented out

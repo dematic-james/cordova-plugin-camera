@@ -21,6 +21,7 @@
 
 const HIGHEST_POSSIBLE_Z_INDEX = 2147483647;
 let localMediaStream;
+let preferredDeviceId = null;
 
 function takePicture (success, error, opts) {
     if (opts && opts[2] === 1) {
@@ -56,19 +57,56 @@ function capture (success, errorCallback, opts) {
     const customCameraContainer = opts[12];
     const customCaptureButton = opts[13];
     const customCancelButton = opts[14];
+    const customCameraSelect = opts[16];
 
-    const customElements = {customCameraContainer, customCaptureButton, customCancelButton};
+    const customElements = {customCameraContainer, customCaptureButton, customCancelButton, customCameraSelect};
 
     const parent = customCameraContainer ? document.getElementById(customCameraContainer) : createCameraContainer();
     const video = createVideoStreamContainer(parent, targetWidth, targetHeight);
     const captureButton = customCaptureButton ? document.getElementById(customCaptureButton) : createButton(parent, 'Capture');
     const cancelButton = customCancelButton ? document.getElementById(customCancelButton) : createButton(parent, 'Cancel');
+    const cameraSelect = customCameraSelect ? document.getElementById(customCameraSelect) : null;
+
     // start video stream
-    startLocalMediaStream(errorCallback, video);
+    const onStarted = cameraSelect ? function (stream) {
+        populateCameraSelect(cameraSelect, video, errorCallback, stream);
+    } : null;
+    startLocalMediaStream(errorCallback, video, cameraSelect ? preferredDeviceId : null, onStarted);
 
     // handle button click events
     handleCaptureButton(success, errorCallback, captureButton, video, customElements);
     handleCancelButton(errorCallback, cancelButton, video, customElements);
+}
+
+function populateCameraSelect (cameraSelect, video, errorCallback, stream) {
+    navigator.mediaDevices.enumerateDevices().then(function (devices) {
+        cameraSelect.innerHTML = '';
+        devices.filter(function (device) {
+            return device.kind === 'videoinput' && device.deviceId;
+        }).forEach(function (device, index) {
+            const option = document.createElement('option');
+            option.value = device.deviceId;
+            option.text = device.label || ('Camera ' + (index + 1));
+            cameraSelect.appendChild(option);
+        });
+
+        rememberActiveCamera(cameraSelect, stream);
+
+        cameraSelect.onchange = function () {
+            releaseLocalMediaStream();
+            startLocalMediaStream(errorCallback, video, cameraSelect.value, function (newStream) {
+                rememberActiveCamera(cameraSelect, newStream);
+            });
+        };
+    });
+}
+
+function rememberActiveCamera (cameraSelect, stream) {
+    const activeDeviceId = stream.getVideoTracks()[0].getSettings().deviceId;
+    if (activeDeviceId) {
+        preferredDeviceId = activeDeviceId;
+        cameraSelect.value = activeDeviceId;
+    }
 }
 
 
@@ -129,11 +167,13 @@ function handleCancelButton (errorCallback, cancelButton, video, customElements)
     };
 }
 
-function startLocalMediaStream (errorCallback, video) {
+function startLocalMediaStream (errorCallback, video, deviceId, onStarted) {
     navigator.getUserMedia = navigator.getUserMedia ||
                              navigator.webkitGetUserMedia ||
                              navigator.mozGetUserMedia ||
                              navigator.msGetUserMedia;
+
+    const videoConstraints = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "environment" };
 
     const successCallback = function (stream) {
         localMediaStream = stream;
@@ -143,21 +183,33 @@ function startLocalMediaStream (errorCallback, video) {
             video.src = window.URL.createObjectURL(localMediaStream);
         }
         video.play();
+
+        if (onStarted) {
+            onStarted(stream);
+        }
+    };
+
+    // A saved camera can be unplugged. Fall back to the default camera.
+    const failureCallback = function (err) {
+        if (deviceId) {
+            startLocalMediaStream(errorCallback, video, null, onStarted);
+        } else {
+            errorCallback(err);
+        }
     };
 
     if (navigator.mediaDevices.getUserMedia) {
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false })
+        navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false })
             .then(successCallback)
-            .catch(errorCallback);
+            .catch(failureCallback);
     } else if (navigator.getUserMedia) {
-        navigator.getUserMedia( {video: { facingMode: "environment" }, audio: false }, successCallback, errorCallback);
+        navigator.getUserMedia( {video: videoConstraints, audio: false }, successCallback, failureCallback);
     } else {
         alert('Browser does not support camera :(');
     }
 }
 
-function stopLocalMediaStream (video, customElements) {
-    // stop video stream, remove video and button.
+function releaseLocalMediaStream () {
     // Note that MediaStream.stop() is deprecated as of Chrome 47.
     if (localMediaStream.stop) {
         localMediaStream.stop();
@@ -165,6 +217,18 @@ function stopLocalMediaStream (video, customElements) {
         localMediaStream.getTracks().forEach(function (track) {
             track.stop();
         });
+    }
+}
+
+function stopLocalMediaStream (video, customElements) {
+    // stop video stream, remove video and button.
+    releaseLocalMediaStream();
+
+    if (customElements.customCameraSelect) {
+        const cameraSelect = document.getElementById(customElements.customCameraSelect);
+        if (cameraSelect) {
+            cameraSelect.onchange = null;
+        }
     }
 
     // remove newly created elements
